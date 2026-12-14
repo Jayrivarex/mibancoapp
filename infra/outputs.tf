@@ -1,5 +1,5 @@
 output "kubernetes_cluster_name" {
-  description = "Nombre oficial del clúster AKS desplegado[cite: 1]"
+  description = "Nombre oficial del clúster AKS desplegado"
   value       = azurerm_kubernetes_cluster.aks.name
 }
 
@@ -15,7 +15,7 @@ output "cluster_endpoint" {
 }
 
 output "kube_config" {
-  description = "Configuración cruda del clúster para la autenticación segura del pipeline"
+  description = "Configuración cruda del clúster para la autenticación del pipeline"
   value       = azurerm_kubernetes_cluster.aks.kube_config_raw
   sensitive   = true
 }
@@ -23,15 +23,4 @@ output "kube_config" {
 output "acr_login_server" {
   description = "URL del servidor de registro del ACR"
   value       = azurerm_container_registry.acr.login_server
-}
-
-output "acr_admin_username" {
-  description = "Usuario administrador del ACR"
-  value       = azurerm_container_registry.acr.admin_username
-}
-
-output "acr_admin_password" {
-  description = "Contraseña de administrador del ACR"
-  value       = azurerm_container_registry.acr.admin_password
-  sensitive   = true
 }

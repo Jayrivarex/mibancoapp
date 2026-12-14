@@ -1,5 +1,4 @@
 apiVersion: autoscaling/v2
-kind: Autoscaler # o HorizontalPodAutoscaler
 kind: HorizontalPodAutoscaler
 metadata:
   name: mibanco-app-hpa

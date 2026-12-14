@@ -1,4 +1,4 @@
-name: 'Security Gates & CI/CD Pipeline'
+name: 'Build, Security Scan & Push to ACR'
 
 on:
   push:
@@ -7,15 +7,12 @@ on:
     branches: [ "main" ]
 
 permissions:
+  id-token: write
   contents: read
-  security-events: write # Requerido obligatoriamente por GitHub Advanced Security para subir reportes SARIF
+  security-events: write
   actions: read
 
 jobs:
-  # ==========================================
-  # FASE 1: ESCANEOS Y VALIDACIONES EN PARALELO
-  # ==========================================
-
   secret-scan:
     name: '1. Secret Scanning (Gitleaks)'
     runs-on: ubuntu-latest
@@ -27,24 +24,20 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   iac-scan:
-    name: '2. IaC & Policy Scan (Checkov & Conftest)'
+    name: '2. IaC & Policy Scan (Checkov)'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Run Checkov IaC Scanner (Terraform & K8s YAML)
         uses: bridgecrewio/checkov-action@master
         with:
-          directory: . # Escanea infra/ y deploy/
+          directory: .
           framework: terraform,kubernetes
           output_format: cli
 
   sast-sca:
     name: '3. SAST & SCA (CodeQL & Maven)'
     runs-on: ubuntu-latest
-    permissions:
-      security-events: write
-      contents: read
-      actions: read
     steps:
       - uses: actions/checkout@v4
 
@@ -66,13 +59,10 @@ jobs:
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v3
 
-  # ==========================================
-  # FASE 2: BUILD, CONTAINER SCAN & PUSH
-  # ==========================================
-
   container-pipeline:
     name: '4. Build, Trivy Scan & Push to ACR'
-    needs: [secret-scan, iac-scan, sast-sca] # Solo avanza si todas las murallas de seguridad aprueban
+    needs: [secret-scan, iac-scan, sast-sca]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -83,19 +73,18 @@ jobs:
       - name: Run Trivy Container Vulnerability Scanner
         uses: aquasecurity/trivy-action@master
         with:
-          image-ref: 'mibanco-app:latest'
+          image-ref: 'mibanco-app:${{ github.sha }}'
           format: 'sarif'
           output: 'trivy-results.sarif'
           severity: 'CRITICAL,HIGH'
+          exit-code: '1'
 
       - name: Upload Trivy scan results to GitHub Security tab
+        if: always()
         uses: github/codeql-action/upload-sarif@v3
         with:
           sarif_file: 'trivy-results.sarif'
 
-      # ==========================================
-      # CAMBIO CLAVE: Autenticación por OIDC (Sin Passwords)
-      # ==========================================
       - name: Azure Login (OIDC)
         uses: azure/login@v2
         with:
@@ -108,7 +97,7 @@ jobs:
 
       - name: Tag and Push to ACR
         run: |
-          docker tag mibanco-app:latest ${{ vars.ACR_LOGIN_SERVER }}/mibanco-app:${{ github.sha }}
-          docker tag mibanco-app:latest ${{ vars.ACR_LOGIN_SERVER }}/mibanco-app:latest
+          docker tag mibanco-app:${{ github.sha }} ${{ vars.ACR_LOGIN_SERVER }}/mibanco-app:${{ github.sha }}
+          docker tag mibanco-app:${{ github.sha }} ${{ vars.ACR_LOGIN_SERVER }}/mibanco-app:latest
           docker push ${{ vars.ACR_LOGIN_SERVER }}/mibanco-app:${{ github.sha }}
           docker push ${{ vars.ACR_LOGIN_SERVER }}/mibanco-app:latest

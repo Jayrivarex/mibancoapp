@@ -9,7 +9,7 @@ RUN mvn clean package -DskipTests
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 
-# Crear un usuario no privilegiado por seguridad ( hardening de contenedores )
+# Crear un usuario no privilegiado por seguridad
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 USER appuser
 

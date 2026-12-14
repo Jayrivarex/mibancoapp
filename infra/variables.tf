@@ -13,7 +13,13 @@ variable "location" {
 variable "cluster_name" {
   type        = string
   description = "Nombre obligatorio del clúster AKS exigido por el desafío"
-  default     = "aks-mbco-reto" #[cite: 1]
+  default     = "aks-mbco-reto"
+}
+
+variable "acr_name" {
+  type        = string
+  description = "Nombre del Azure Container Registry (único globalmente y en minúsculas)"
+  default     = "acrmbcoreto"
 }
 
 variable "node_count" {

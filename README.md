@@ -1,27 +1,26 @@
 # Reto Técnico DevSecOps - Mibanco 2026
 
-Repositorio oficial para la prueba técnica de liderazgo DevSecOps, implementando una arquitectura automatizada de punta a punta con infraestructura como código, seguridad integrada y despliegue en AKS.
+Repositorio para el reto técnico de liderazgo DevSecOps sobre Azure (`AKS` y `ACR`) y GitHub Actions con autenticación federada OIDC y controles automatizados de seguridad[cite: 14, 32].
 
 ## Arquitectura y Decisiones de Diseño (Trade-offs)
 
-1. **Infraestructura Automatizada (Terraform):** Aprovisionamiento declarativo del cluster `aks-mbco-reto` y el Azure Container Registry (ACR), asegurando idempotencia y control de estado remoto.
-2. **Autenticacion Moderna (OIDC):** Se suprimieron credenciales estáticas de larga duración (Service Principals con password) en favor de OpenID Connect (`id-token: write`) entre GitHub Actions y Azure, eliminando el riesgo de rotación y filtración de secretos.
-3. **Seguridad en Contenedores:** Uso de Dockerfile multi-stage con Java 21 (Temurin) para separar el entorno de compilación (Maven) del runtime, ejecutando la aplicación bajo un usuario sin privilegios (`runAsNonRoot: true`).
-4. **Resiliencia Operativa:** Integración de Liveness/Readiness Probes corporativos y un Autoscaler horizontal (HPA configurado de 1 a 3 réplicas basado en uso de CPU).
-5. **Security Gates (GitHub Advanced Security):** Integración formal de análisis estático (CodeQL), escaneo de secretos (Gitleaks), análisis de IaC y YAMLs de Kubernetes (Checkov), SCA de dependencias (Maven) y escaneo de vulnerabilidades en contenedores con bloqueo por severidad (Trivy + SARIF).
+1. **Infraestructura como Código (Terraform):** Aprovisiona el Resource Group (`rg-mbco-reto-uks`), el clúster `aks-mbco-reto` y el Azure Container Registry (`acrmbcoreto`) de forma declarativa[cite: 14, 27, 29]. Para el reto se utiliza SKU `Basic` en ACR y un pool estándar en AKS; en un entorno bancario productivo se añadiría backend remoto de estado, red privada/VNet segmentada y políticas de red más estrictas[cite: 14, 27].
+2. **Autenticación OIDC:** Se utiliza `azure/login@v2` con `id-token: write` en lugar de contraseñas o secretos estáticos de larga duración[cite: 14, 21].
+3. **Contenedor Java 21 Multi-Stage:** Compila con Maven (`3.9.6`) y JDK 21 Temurin, y ejecuta sobre `eclipse-temurin:21-jre-alpine` con usuario no privilegiado (`appuser`) y `securityContext` en Kubernetes[cite: 14, 17].
+4. **Resiliencia y Autoscaling:** Incluye `livenessProbe` y `readinessProbe` sobre `/actuator/health/*`, `requests`/`limits` de CPU y memoria, `Ingress` con `ingress-nginx` y `HorizontalPodAutoscaler` de `1` a `3` réplicas basado en CPU (`70%`)[cite: 14, 22, 23, 24].
+5. **Security Gates:** Ejecuta Gitleaks (secretos), Checkov (Terraform y manifiestos Kubernetes), CodeQL (SAST), Maven (SCA) y Trivy (vulnerabilidades `CRITICAL` y `HIGH` con subida SARIF)[cite: 14, 19].
 
 ## Estructura del Repositorio
 
-- `infra/`: Código Terraform para la creación del Resource Group, AKS y ACR (`main.tf`, `variables.tf`, `outputs.tf`).
-- `deploy/`: Manifiestos de Kubernetes para la aplicación (`deployment.yaml`, `service.yaml`, `ingress.yaml`, `hpa.yaml`, `namespace.yaml`).
-- `.github/workflows/`: Pipelines de GitHub Actions divididos en tres workflows (`infra.yml`, `build-scan-push.yml`, `deploy-validate.yml`).
-- `src/`: Código fuente del microservicio en Java 21 / Maven bajo la estructura de paquetes requerida (`com/mibanco/challenge`).
-- `Dockerfile`: Definición de compilación multi-stage optimizada.
-- `.gitignore` / `.dockerignore`: Exclusión de archivos locales y optimización del contexto de Docker.
+- `infra/`: `main.tf`, `variables.tf` y `outputs.tf` para aprovisionar RG, AKS y ACR[cite: 14, 27, 28, 29].
+- `deploy/`: `namespace.yaml`, `deployment.yaml`, `service.yaml`, `ingress.yaml` y `hpa.yaml`[cite: 14, 22, 23, 24, 25, 26].
+- `.github/workflows/`: `infra.yml`, `build-scan-push.yml` y `deploy-validate.yml`[cite: 14, 19, 20, 21].
+- `src/`: Código fuente Java 21 (`com.mibanco.challenge.HelloController`) y configuración de aplicación[cite: 14, 30].
+- `.checkov.yaml`, `Dockerfile`, `pom.xml`, `.gitignore` y `.dockerignore`[cite: 14, 15, 16, 17, 31].
 
-## Como Ejecutar los Workflows
+## Cómo Ejecutar los Workflows
 
-1. Configurar los permisos OIDC y secretos necesarios en el repositorio de GitHub.
-2. Ejecutar el workflow de infraestructura (`infra.yml`), el cual incluye validación, plan y una **aprobación manual obligatoria (`environment: production`)** antes de aplicar los cambios en Azure para levantar el AKS, el ACR e instalar el Ingress NGINX.
-3. Disparar el pipeline de seguridad y construcción (`build-scan-push.yml`) para ejecutar los Quality Gates en paralelo, compilar el código, subir reportes SARIF a GHAS y publicar la imagen con tag inmutable en el ACR.
-4. Validar el despliegue automático mediante el workflow `deploy-validate.yml`, verificando el estado de los pods en `mbco-reto-ns` y ejecutando la prueba funcional automatizada con `curl` para confirmar la respuesta exacta del servicio.
+1. Configura las credenciales federadas OIDC en Azure (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`), la variable `ACR_LOGIN_SERVER` y el GitHub Environment `production` con *required reviewers*[cite: 14, 19, 20, 21].
+2. Ejecuta `infra.yml` para validar/planificar Terraform, aprobar y aplicar la infraestructura, verificar `kubectl get nodes`, crear `mbco-reto-ns` e instalar `ingress-nginx`[cite: 14, 21, 32].
+3. Ejecuta `build-scan-push.yml` para correr los controles de seguridad, compilar el `.jar`, escanear la imagen con Trivy y publicarla en ACR etiquetada con `${{ github.sha }}` y `latest`[cite: 14, 19, 32].
+4. Al completarse correctamente `build-scan-push.yml`, `deploy-validate.yml` despliega en `mbco-reto-ns` con la imagen del SHA del commit, espera el rollout y valida con `curl` que responda `"Hola Mibanco Challenge"`[cite: 14, 20, 32].

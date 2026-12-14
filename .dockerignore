@@ -1,13 +1,13 @@
-# Git y documentación que no pinta nada en el contenedor
+# Git y documentación que no van en el contenedor
 .git/
 .gitignore
 README.md
 
-# Directorios de infraestructura (Terraform no va en la imagen Java)
+# Directorios de infraestructura y manifiestos
 infra/
 deploy/
 
-# Artefactos locales de Maven para forzar que el Dockerfile compile limpio desde cero en el multi-stage
+# Artefactos locales de Maven para compilar limpio en multi-stage
 target/
 
 # IDEs
